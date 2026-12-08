@@ -2,7 +2,7 @@
 // A tiny neural network, copied into every cell of a grid, learns to grow a picture from one
 // living cell and to regrow it when part of it is destroyed.
 //
-//   grownet train <target.pam> [brain file] [iterations] [--headless]   learn a picture (window shows it live)
+//   grownet train <target.pam> [brain file] [iterations] [--headless] [--size cells]   learn a picture (window shows it live)
 //   grownet play  <brain file>                                          window: watch it grow, erase with the mouse
 //   grownet demo  <brain file> <out.bmp>                                save a strip: growing, damaged, healed
 //   grownet check                                                       test backpropagation against numbers
@@ -20,8 +20,8 @@
 
 static const int CHANNELS = 16;
 static const int HIDDEN = 128;
-static const int TARGET_SIZE = 36;   // the picture is shrunk to 36 cells
-static const int PADDING = 6;        // empty cells around it
+static const int TARGET_SIZE = 40;   // the picture is shrunk to 40 cells
+static const int PADDING = 8;        // empty cells around it
 
 static int usage() {
     std::cout << "GrowNet\n"
@@ -69,17 +69,18 @@ static int train(int argc, char* argv[]) {
     std::string brainPath = "brains/brain.bin";
     TrainSettings settings;
     bool headless = false;
-    int positional = 0, hidden = HIDDEN;
+    int positional = 0, hidden = HIDDEN, size = TARGET_SIZE;
     for (int i = 3; i < argc; i++) {
         if (std::strcmp(argv[i], "--headless") == 0) headless = true;
         else if (std::strcmp(argv[i], "--lr") == 0 && i + 1 < argc) settings.learningRate = static_cast<float>(std::atof(argv[++i]));
+        else if (std::strcmp(argv[i], "--size") == 0 && i + 1 < argc) size = std::max(8, std::atoi(argv[++i]));
         else if (std::strcmp(argv[i], "--hidden") == 0 && i + 1 < argc) hidden = std::max(8, std::atoi(argv[++i]));
         else if (positional == 0) { brainPath = argv[i]; positional++; }
         else if (positional == 1) { settings.iterations = std::max(1, std::atoi(argv[i])); positional++; }
     }
 
     TargetImage image;
-    if (!image.load(targetPath, TARGET_SIZE)) {
+    if (!image.load(targetPath, size)) {
         std::cerr << "Cannot read " << targetPath << " (needs a .pam picture, see tools/make_target.ps1)\n";
         return 1;
     }

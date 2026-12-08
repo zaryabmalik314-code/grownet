@@ -10,7 +10,7 @@ Zaryab Malik, Roll No. 069, BS-CMAI, Lahore Garrison University. OOP project, in
 
 ## How it works
 
-The grid is 48 x 48 cells. Every cell holds 16 numbers: red, green, blue, alpha (how alive it is) and 12 hidden numbers the network uses as its own memory. Every cell runs the **same tiny neural network** (about 8,300 weights), and each step:
+The grid is 56 x 56 cells. Every cell holds 16 numbers: red, green, blue, alpha (how alive it is) and 12 hidden numbers the network uses as its own memory. Every cell runs the **same tiny neural network** (about 8,300 weights), and each step:
 
 1. a cell looks at itself and its 8 neighbours (`Perception`)
 2. the network decides how the cell should change (`Dense` -> `ReLU` -> `Dense`)
@@ -28,13 +28,14 @@ Needs g++ (`winget install -e --id BrechtSanders.WinLibs.POSIX.UCRT`) on Windows
 ```powershell
 .\build.ps1                          # compile
 .\play.ps1                           # live window with the trained LGU emblem
+.\play.ps1 brains\lizard.bin         # the lizard from the Distill article
 .\train.ps1 C:\path\to\picture.png   # teach it a new picture (window shows training live)
 .\grownet.exe check                  # proves backpropagation is correct
 ```
 
 In the window: **left mouse erases** (it grows back), **right mouse plants a seed**, `R` restart, `C` clear, `Space` pause, `Up/Down` speed, `+/-` eraser size.
 
-Training the emblem takes about 15 minutes on a 20-thread laptop CPU (6000 rounds).
+Training takes about 20 minutes on a 20-thread laptop CPU (6000 rounds).
 
 ## Class design
 
@@ -63,5 +64,5 @@ src/tensor.h      numbers          src/trainer.h   training loop
 src/layer.h       Layer + 3 kinds  src/image.h     target picture, .bmp snapshots
 src/optimizer.h   SGD, Adam        src/viewer.h    Win32 window
 src/automaton.h   the cell rule    src/main.cpp    commands
-brains/lgu.bin    the trained network (33 KB)
+brains/           trained networks: lizard.bin, lgu.bin (33 KB each)
 ```

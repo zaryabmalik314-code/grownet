@@ -198,14 +198,37 @@ private:
         for (int y = std::max(0, y0); y < std::min(HEIGHT, y0 + h); y++)
             for (int x = std::max(0, x0); x < std::min(WIDTH, x0 + w); x++) pixels[y * WIDTH + x] = colour;
     }
+    // Draws the grid enlarged. Colours are blended between neighbouring cells (bilinear), so the
+    // picture looks smooth instead of blocky.
     void drawGrid(const Tensor& x, int ox, int oy, int scale) {
         GridShape g = model.grid();
-        for (int cy = 0; cy < g.h; cy++)
-            for (int cx = 0; cx < g.w; cx++) {
-                unsigned char r, gr, b;
-                cellToRGB(x[cy * g.w + cx], r, gr, b);
-                fillRect(ox + cx * scale, oy + cy * scale, scale, scale, (r << 16) | (gr << 8) | b);
+        std::vector<float> rgb(static_cast<std::size_t>(g.cells()) * 3);
+        for (int i = 0; i < g.cells(); i++) {
+            unsigned char r, gr, b;
+            cellToRGB(x[i], r, gr, b);
+            rgb[i * 3] = r; rgb[i * 3 + 1] = gr; rgb[i * 3 + 2] = b;
+        }
+        for (int py = 0; py < g.h * scale; py++) {
+            int sy = oy + py;
+            if (sy < 0 || sy >= HEIGHT) continue;
+            float fy = std::min(g.h - 1.0f, std::max(0.0f, (py + 0.5f) / scale - 0.5f));
+            int y0 = static_cast<int>(fy), y1 = std::min(g.h - 1, y0 + 1);
+            float ty = fy - y0;
+            for (int px = 0; px < g.w * scale; px++) {
+                int sx = ox + px;
+                if (sx < 0 || sx >= WIDTH) continue;
+                float fx = std::min(g.w - 1.0f, std::max(0.0f, (px + 0.5f) / scale - 0.5f));
+                int x0 = static_cast<int>(fx), x1 = std::min(g.w - 1, x0 + 1);
+                float tx = fx - x0;
+                std::uint32_t colour = 0;
+                for (int c = 0; c < 3; c++) {
+                    float top = rgb[(y0 * g.w + x0) * 3 + c] * (1 - tx) + rgb[(y0 * g.w + x1) * 3 + c] * tx;
+                    float bottom = rgb[(y1 * g.w + x0) * 3 + c] * (1 - tx) + rgb[(y1 * g.w + x1) * 3 + c] * tx;
+                    colour = (colour << 8) | static_cast<std::uint32_t>(top * (1 - ty) + bottom * ty + 0.5f);
+                }
+                pixels[sy * WIDTH + sx] = colour;
             }
+        }
     }
     void text(int x, int y, const std::string& s, COLORREF colour = RGB(235, 235, 235)) {
         SetTextColor(memory, colour);
