@@ -3,7 +3,7 @@
 // living cell and to regrow it when part of it is destroyed.
 //
 //   grownet train <target.pam> [brain file] [iterations] [--headless] [--size cells]   learn a picture (window shows it live)
-//   grownet play  <brain file>                                          window: watch it grow, erase with the mouse
+//   grownet play  <brain file> [more brain files]                      window: watch it grow, erase with the mouse
 //   grownet demo  <brain file> <out.bmp>                                save a strip: growing, damaged, healed
 //   grownet check                                                       test backpropagation against numbers
 #include <chrono>
@@ -12,6 +12,7 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "automaton.h"
 #include "image.h"
@@ -26,7 +27,7 @@ static const int PADDING = 8;        // empty cells around it
 static int usage() {
     std::cout << "GrowNet\n"
                  "  grownet train <target.pam> [brain file] [iterations] [--headless]\n"
-                 "  grownet play  <brain file>\n"
+                 "  grownet play  <brain file> [more brain files]\n"
                  "  grownet demo  <brain file> <out.bmp>\n"
                  "  grownet check\n";
     return 1;
@@ -135,13 +136,31 @@ static int train(int argc, char* argv[]) {
     return 0;
 }
 
+// Short name of a brain file: "brains/lgu.bin" -> "lgu".
+static std::string pictureName(const std::string& path) {
+    std::size_t slash = path.find_last_of("/\\"), dot = path.find_last_of('.');
+    std::size_t from = slash == std::string::npos ? 0 : slash + 1;
+    return path.substr(from, dot == std::string::npos || dot < from ? std::string::npos : dot - from);
+}
+
 static int play(int argc, char* argv[]) {
     if (argc < 3) return usage();
-    Automaton* model = loadBrain(argv[2]);
-    if (!model) return 1;
-    Viewer viewer(*model, nullptr);
-    viewer.run();
-    delete model;
+    std::vector<Automaton*> models;                 // main owns the brains; the Viewer only shows them
+    std::vector<std::string> names;
+    for (int i = 2; i < argc && models.size() < 9; i++) {
+        Automaton* model = loadBrain(argv[i]);
+        if (!model) continue;
+        models.push_back(model);
+        names.push_back(pictureName(argv[i]));
+    }
+    if (models.empty()) return 1;
+    {
+        Viewer viewer(*models[0], nullptr);
+        viewer.nameFirst(names[0]);
+        for (std::size_t i = 1; i < models.size(); i++) viewer.addPicture(*models[i], names[i]);
+        viewer.run();
+    }
+    for (Automaton* model : models) delete model;
     return 0;
 }
 

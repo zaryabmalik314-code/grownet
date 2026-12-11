@@ -6,6 +6,7 @@
 //   left mouse  - erase cells (it regrows)        right mouse - plant a new seed
 //   R - restart from one seed    C - clear everything    Space - pause
 //   Up / Down - speed            + / -  - eraser size     Esc - quit
+//   1..9 or Tab - switch picture                   H - cut the picture in half
 #pragma once
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -21,6 +22,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -41,15 +43,22 @@ struct TrainFeed {
 
 class Viewer {
 public:
-    Viewer(Automaton& model, TrainFeed* feed)
-        : model(model), feed(feed), ws(model.makeWorkspace()), state(model.emptyGrid()), rng(2026) {
-        model.reset(state);
+    Viewer(Automaton& first, TrainFeed* feed) : model(&first), feed(feed), rng(2026) {
         training = feed != nullptr;
         int available = GetSystemMetrics(SM_CYFULLSCREEN) - 10;   // tallest window that fits on this screen
-        if (available > 400 && available < HEIGHT) { HEIGHT = available; WIDTH = HEIGHT - 110; }
-        GridShape g = model.grid();
-        cell = std::max(1, (WIDTH - 2 * MARGIN) / std::max(g.w, g.h));
+        if (available > 400 && available < HEIGHT) { HEIGHT = available; WIDTH = HEIGHT - 120; }
+        gallery.push_back(model);
+        names.push_back("");
+        show(0);
     }
+
+    // More trained pictures to switch between with the number keys. The Viewer does not own them.
+    void addPicture(Automaton& other, const std::string& name) {
+        if (names.size() == 1 && names[0].empty()) names[0] = "1";
+        gallery.push_back(&other);
+        names.push_back(name);
+    }
+    void nameFirst(const std::string& name) { names[0] = name; }
 
     void run() {
         HINSTANCE instance = GetModuleHandleA(nullptr);
@@ -98,9 +107,12 @@ public:
 
 private:
     static const int MARGIN = 24;
-    int WIDTH = 720, HEIGHT = 830;   // shrunk in the constructor if the screen is small
+    int WIDTH = 720, HEIGHT = 840;   // shrunk in the constructor if the screen is small
 
-    Automaton& model;
+    Automaton* model;                    // the picture being shown now (one of the gallery)
+    std::vector<Automaton*> gallery;
+    std::vector<std::string> names;
+    int current = 0;
     TrainFeed* feed;
     Workspace ws;
     Tensor state;
@@ -144,19 +156,26 @@ private:
             case WM_MOUSEMOVE:
                 if (!training && (wp & MK_LBUTTON)) {
                     float cx, cy;
-                    if (toCell(lp, cx, cy)) model.erase(state, cx, cy, brush);
+                    if (toCell(lp, cx, cy)) model->erase(state, cx, cy, brush);
                 }
                 return 0;
             case WM_RBUTTONDOWN:
                 if (!training) {
                     float cx, cy;
-                    if (toCell(lp, cx, cy)) model.plantSeed(state, static_cast<int>(cx), static_cast<int>(cy));
+                    if (toCell(lp, cx, cy)) model->plantSeed(state, static_cast<int>(cx), static_cast<int>(cy));
                 }
                 return 0;
             case WM_KEYDOWN:
                 if (wp == VK_ESCAPE) DestroyWindow(hwnd);
                 else if (wp == VK_SPACE) paused = !paused;
-                else if (wp == 'R') { model.reset(state); steps = 0; }
+                else if (wp == 'R') { model->reset(state); steps = 0; }
+                else if (!training && wp >= '1' && wp <= '9' && wp - '1' < gallery.size()) show(static_cast<int>(wp - '1'));
+                else if (!training && wp == VK_TAB) show((current + 1) % static_cast<int>(gallery.size()));
+                else if (!training && wp == 'H') {   // cut it in half
+                    GridShape g = model->grid();
+                    for (int y = 0; y < g.h; y++)
+                        for (int x = g.w / 2; x < g.w; x++) std::memset(state[y * g.w + x], 0, sizeof(float) * model->channelCount());
+                }
                 else if (wp == 'C') { state.fill(0); steps = 0; }
                 else if (wp == VK_UP) speed = std::min(16, speed + 1);
                 else if (wp == VK_DOWN) speed = std::max(1, speed - 1);
@@ -171,9 +190,21 @@ private:
         return DefWindowProcA(hwnd, message, wp, lp);
     }
 
+    // Switch to another trained picture: new grid, new scratch memory, start again from one seed.
+    void show(int index) {
+        current = index;
+        model = gallery[index];
+        ws = model->makeWorkspace();
+        state = model->emptyGrid();
+        model->reset(state);
+        steps = 0;
+        GridShape g = model->grid();
+        cell = std::max(1, (WIDTH - 2 * MARGIN) / std::max(g.w, g.h));
+    }
+
     bool toCell(LPARAM lp, float& cx, float& cy) const {
         int mx = static_cast<short>(LOWORD(lp)), my = static_cast<short>(HIWORD(lp));
-        GridShape g = model.grid();
+        GridShape g = model->grid();
         cx = static_cast<float>(mx - MARGIN) / cell;
         cy = static_cast<float>(my - MARGIN) / cell;
         return cx >= 0 && cy >= 0 && cx < g.w && cy < g.h;
@@ -183,13 +214,13 @@ private:
         if (training) {
             if (feed->finished) {   // training is over: the same window becomes the playground
                 training = false;
-                model.reset(state);
+                model->reset(state);
                 steps = 0;
             }
             return;
         }
         if (paused) return;
-        for (int i = 0; i < speed; i++) model.step(state, ws, rng);
+        for (int i = 0; i < speed; i++) model->step(state, ws, rng);
         steps += speed;
     }
 
@@ -201,7 +232,7 @@ private:
     // Draws the grid enlarged. Colours are blended between neighbouring cells (bilinear), so the
     // picture looks smooth instead of blocky.
     void drawGrid(const Tensor& x, int ox, int oy, int scale) {
-        GridShape g = model.grid();
+        GridShape g = model->grid();
         std::vector<float> rgb(static_cast<std::size_t>(g.cells()) * 3);
         for (int i = 0; i < g.cells(); i++) {
             unsigned char r, gr, b;
@@ -243,7 +274,7 @@ private:
     }
 
     void drawPlay() {
-        GridShape g = model.grid();
+        GridShape g = model->grid();
         fillRect(MARGIN - 2, MARGIN - 2, g.w * cell + 4, g.h * cell + 4, 0x3a424c);
         drawGrid(state, MARGIN, MARGIN, cell);
         int y = MARGIN + g.h * cell + 14;
@@ -251,7 +282,13 @@ private:
         std::snprintf(line, sizeof line, "Step %d     speed %d     eraser %d%s", steps, speed, static_cast<int>(brush), paused ? "     PAUSED" : "");
         text(MARGIN, y, line, RGB(120, 220, 150));
         text(MARGIN, y + 28, "Left mouse: erase (it grows back)      Right mouse: plant a seed");
-        text(MARGIN, y + 54, "R restart    C clear    Space pause    Up/Down speed    +/- eraser    Esc quit");
+        text(MARGIN, y + 54, "R restart   H cut in half   C clear   Space pause   Up/Down speed   +/- eraser");
+        if (gallery.size() > 1) {
+            std::string list = "Pictures: ";
+            for (std::size_t i = 0; i < gallery.size(); i++)
+                list += (static_cast<int>(i) == current ? "[" : " ") + std::to_string(i + 1) + " " + names[i] + (static_cast<int>(i) == current ? "]  " : "   ");
+            text(MARGIN, y + 80, list, RGB(240, 200, 110));
+        }
     }
 
     void drawTraining() {
@@ -265,10 +302,10 @@ private:
             iteration = feed->iteration;
             total = feed->total;
         }
-        GridShape g = model.grid();
+        GridShape g = model->grid();
         const int scale = std::max(1, (WIDTH - 2 * MARGIN - 16) / (3 * g.w)), tile = g.w * scale + 8;
 
-        Tensor target = model.emptyGrid();
+        Tensor target = model->emptyGrid();
         for (int i = 0; i < target.rows(); i++)
             for (int c = 0; c < 4; c++) target[i][c] = feed->target[i][c];
         drawGrid(target, MARGIN, MARGIN, scale);

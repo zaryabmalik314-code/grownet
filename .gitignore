@@ -1,3 +1,4 @@
 grownet.exe
 out/
 brains/test.bin
+.venv/
